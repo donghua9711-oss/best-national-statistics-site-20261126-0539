@@ -69,8 +69,8 @@ export function viewOverview() {
   </div>
   <nav class="link-cards" aria-label="Sections">
     <a href="#/people"><span class="link-card-title">People &amp; Society</span><span>Generations, cities, age and how long Indonesians live.</span></a>
-    <a href="#/economy"><span class="link-card-title">Economy</span><span>Output, prices, jobs and trade — with a chart you can switch.</span></a>
-    <a href="#/regions"><span class="link-card-title">Regions Explorer</span><span>Search and open every one of the 38 provinces.</span></a>
+    <a href="#/economy"><span class="link-card-title">Economy</span><span>Output, prices, jobs and trade — a switchable chart and a rupiah time machine.</span></a>
+    <a href="#/regions"><span class="link-card-title">Regions Explorer</span><span>Search, compare and open every one of the 38 provinces.</span></a>
     <a href="#/trends"><span class="link-card-title">Then &amp; Now</span><span>Poverty's long fall, the internet's rise, the road to 2045.</span></a>
     <a href="#/sources"><span class="link-card-title">About &amp; Sources</span><span>Where every figure on this site comes from.</span></a>
   </nav>`;
@@ -132,6 +132,24 @@ export function viewEconomy() {
     ${sourceLine('Current US dollars · World Bank, World Development Indicators.')}
   </section>
   <section class="panel">
+    <h2>The rupiah time machine</h2>
+    <p>Prices rose every year in the inflation series below — quietly, a few percent at a time.
+    Enter an amount and a year, and see what that same money must become by the end of 2024 to
+    buy the same things, compounded from BPS's December inflation readings.</p>
+    <div class="controls">
+      <label class="control-grow">Amount (Rp)
+        <input id="calc-amount" type="number" min="0" step="1000" value="1000000">
+      </label>
+      <label>At the end of
+        <select id="calc-year">
+          ${INFLATION_SERIES.slice(0, -1).map((d) => `<option value="${d.year}">${d.year}</option>`).join('')}
+        </select>
+      </label>
+    </div>
+    <p class="calc-result" id="calc-result" aria-live="polite"></p>
+    ${sourceLine('Compounded from December year-on-year consumer-price inflation · BPS, 2019–2024. A household yardstick, not an official index — BPS publishes the readings, the compounding is ours.')}
+  </section>
+  <section class="panel">
     <h2>Where output comes from</h2>
     ${hbarChart(GDP_SECTORS, { format: (v) => `${v.toFixed(2)}%` })}
     ${sourceLine('Share of GDP by industry · BPS, 2024. Manufacturing is the largest single industry; services together are larger still.')}
@@ -165,6 +183,22 @@ export function initEconomy(root) {
       box.innerHTML = gdpChart(btn.dataset.gdpMode);
     });
   });
+  const amountEl = root.querySelector('#calc-amount');
+  const yearEl = root.querySelector('#calc-year');
+  const resultEl = root.querySelector('#calc-result');
+  const rp = (n) => `Rp${fmtInt(Math.round(n))}`;
+  function calc() {
+    const amount = Math.max(0, Number(amountEl.value) || 0);
+    const from = Number(yearEl.value);
+    let factor = 1;
+    for (const d of INFLATION_SERIES) {
+      if (d.year > from) factor *= 1 + d.value / 100;
+    }
+    resultEl.textContent = `${rp(amount)} at the end of ${from} buys what ${rp(amount * factor)} buys at the end of 2024 — prices rose ${((factor - 1) * 100).toFixed(1)}% in between.`;
+  }
+  amountEl.addEventListener('input', calc);
+  yearEl.addEventListener('change', calc);
+  calc();
 }
 
 export function viewRegions() {
@@ -200,6 +234,21 @@ export function viewRegions() {
     <div class="prov-grid" id="prov-grid"></div>
     <p class="source-line" id="prov-count"></p>
     ${sourceLine('Population: BPS mid-2025 estimates. Land area and density: BPS province tables. Share is of the 38 provinces’ combined population.')}
+  </section>
+  <section class="panel">
+    <h2>Compare two provinces</h2>
+    <p>Put any two provinces side by side — the giant against the city, the empty against the
+    packed — and see the contrasts a single table of 38 rows hides.</p>
+    <div class="controls">
+      <label class="control-grow">Province A
+        <select id="cmp-a"></select>
+      </label>
+      <label class="control-grow">Province B
+        <select id="cmp-b"></select>
+      </label>
+    </div>
+    <div id="cmp-out" aria-live="polite"></div>
+    ${sourceLine('Population: BPS mid-2025 estimates. Land area and density: BPS province tables.')}
   </section>`;
 }
 
@@ -273,6 +322,41 @@ export function initRegions(root) {
     sort = e.target.value;
     renderGrid();
   });
+
+  const cmpA = root.querySelector('#cmp-a');
+  const cmpB = root.querySelector('#cmp-b');
+  const cmpOut = root.querySelector('#cmp-out');
+  const options = PROVINCES.map((p) => `<option value="${p.name}">${p.name}</option>`).join('');
+  cmpA.innerHTML = options;
+  cmpB.innerHTML = options;
+  cmpA.value = 'West Java';
+  cmpB.value = 'Jakarta';
+
+  function renderCompare() {
+    const a = PROVINCES.find((p) => p.name === cmpA.value);
+    const b = PROVINCES.find((p) => p.name === cmpB.value);
+    if (!a || !b) return;
+    const maxPop = Math.max(a.pop, b.pop);
+    const share = (p) => ((p.pop / totalPop) * 100).toFixed(1);
+    const bar = (p) =>
+      `<div class="cmp-bar-row"><span>${p.name}</span><div class="cmp-bar"><i style="width:${((p.pop / maxPop) * 100).toFixed(1)}%"></i></div><strong>${(p.pop / 1e6).toFixed(2)}M</strong></div>`;
+    const denser = a.density >= b.density ? a : b;
+    const other = denser === a ? b : a;
+    const ratio = (denser.density / Math.max(1, other.density)).toFixed(1);
+    cmpOut.innerHTML = `<div class="cmp-bars">${bar(a)}${bar(b)}</div>
+    <table class="data-table cmp-table"><thead><tr><th></th><th>${a.name}</th><th>${b.name}</th></tr></thead>
+    <tbody>
+      <tr><td>Capital</td><td>${a.capital}</td><td>${b.capital}</td></tr>
+      <tr><td>Island group</td><td>${a.unit}</td><td>${b.unit}</td></tr>
+      <tr><td>Land area</td><td class="num">${fmtInt(a.area)} km²</td><td class="num">${fmtInt(b.area)} km²</td></tr>
+      <tr><td>Density</td><td class="num">${fmtInt(a.density)} per km²</td><td class="num">${fmtInt(b.density)} per km²</td></tr>
+      <tr><td>Share of Indonesia</td><td class="num">${share(a)}%</td><td class="num">${share(b)}%</td></tr>
+    </tbody></table>
+    <p class="cmp-note">${denser.name} is packed ${ratio}× denser than ${other.name}.</p>`;
+  }
+  cmpA.addEventListener('change', renderCompare);
+  cmpB.addEventListener('change', renderCompare);
+  renderCompare();
 
   renderDetail();
   renderGrid();
